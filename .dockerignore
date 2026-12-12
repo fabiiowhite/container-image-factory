@@ -5,3 +5,5 @@
 **/dist
 **/data
 **/.env*
+**/tests
+**/.pytest_cache

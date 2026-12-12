@@ -1,8 +1,10 @@
-# Dracarys CIF
+# Container Image Factory
 
-Container Image Factory is a local workspace for importing public container images, scanning them with Trivy, rebuilding or patching them with Docker, and publishing approved images to a private registry.
+Container Image Factory is a local workspace for importing public container images from Docker Hub, GitHub Container Registry, Quay or IBM Cloud Container Registry, scanning them with Trivy, rebuilding or patching them with Docker, and publishing approved images to a private registry.
 
 ## Run locally
+
+Full step-by-step guide, settings and troubleshooting: [RUNNING_LOCALLY.md](RUNNING_LOCALLY.md).
 
 Start Docker Desktop or Docker Engine with the Compose plugin, then run from this directory:
 
@@ -10,17 +12,47 @@ Start Docker Desktop or Docker Engine with the Compose plugin, then run from thi
 docker compose up --build -d
 ```
 
-Open http://127.0.0.1:8000. Compose builds the UI and includes Python, the Docker CLI, Buildx and Trivy in the application image. Set `CIF_PORT` to use a different host port. Use `docker compose logs -f cif` to follow server logs and `docker compose down` to stop the app. Named volumes retain inventory, scans, policy, publication history and the Trivy database between runs.
+Open http://127.0.0.1:8000. Compose builds the UI and includes Python, the Docker CLI, Buildx and Trivy in the application image. Set `CIF_PORT` to use a different host port. Use `docker compose logs -f cif` to follow server logs and `docker compose down` to stop the app. Named volumes retain inventory, scans, publication history and the Trivy database between runs.
 
 CIF uses the Docker daemon socket to pull, build, validate and push images. The default is `/var/run/docker.sock` on the Docker daemon host. Set `CIF_DOCKER_SOCKET` if your engine exposes its socket at another path. Treat the loopback-only app as a trusted local operator with Docker access. It runs operator-supplied Dockerfiles and validation commands. Retain the daemon's `dracarys-cif-local` tags to keep image versions available.
 
 ## Image workflow
 
-1. Import a repository and tag from Docker Hub or Quay.io. Open its inventory row to run subsequent operations.
-2. Scan for CVEs and other vulnerability advisories. Filter by severity and fix availability.
-3. Auto-patch fixable Alpine, Debian and Ubuntu OS packages, or edit a Dockerfile to rebuild. Use `FROM cif-current` to extend the current local image. CIF supplies an empty local build context. Each candidate is scanned before it replaces the current image.
-4. Validate with a short command such as `/bin/sh -c 'test -r /etc/os-release'`. Validation runs with no container networking and a 60-second limit. CIF checks the exit status and shows command output in the execution log.
-5. Configure a destination in **Registries**. For Sonatype Nexus use the hosted Docker repository connector hostname and port, or the reverse-proxy hostname serving that connector. The Docker daemon must trust the endpoint's TLS certificate. Enter the registry password or token at publication time. CIF does not save it in SQLite.
-6. Publish from the image detail page. CIF checks the current image ID against its scan and validation results before pushing. Settings control per-severity limits and whether missing validation blocks publication. A failed validation always blocks publication of that image ID.
+1. **Import** an image from Docker Hub or Quay.io.
+2. **Fix vulnerabilities** with one click. CIF runs these steps:
+   - scans the image with Trivy;
+   - looks for a newer tag in the same release line (`3.19.0` → `3.19.9`, `16.2` → `16.6`) and switches if it is cleaner;
+   - patches fixable OS packages with [Copacetic](https://github.com/project-copacetic/copacetic), falling back to `apk`/`apt` for Alpine, Debian and Ubuntu, repeating until nothing fixable is left;
+   - optionally asks Gemini what to try next (see below);
+   - checks the image still works.
+   Every change is rescanned and checked, and kept as a new version only if it lowers the findings and passes the check. The check is the image's own test command when one is set, otherwise a test that the entrypoint is still present.
+3. **Publish** to a registry configured in **Integrations → Registries**. For Sonatype Nexus use the hosted Docker repository connector hostname and port, or its reverse-proxy hostname. Enter the password or token at publication time. CIF does not save it.
 
-CIF follows CAASM's React, TypeScript, Vite and FastAPI stack, and reuses the Dracarys mark, Geist typography, Lucide icons and sidebar layout. Its local data store uses SQLite.
+Findings with no released fix can't be patched away; **Find safer versions** is the way forward for those. The publishing rules are fixed: no critical, high or unrated findings, a passing image check, and no accepted risks.
+
+**Unused tooling.** Official images ship tools the app does not need at runtime, and these often carry their own vulnerabilities (for example npm's bundled `tar` in every Node image). After patching, Fix tries updating npm, yarn or corepack; if that does not clear them, it removes them. Either change is kept only when the rescan improves and the image check still passes. If your container runs npm or yarn at startup, set a test command that exercises it (under Details) so the check catches the removal.
+
+**Find safer versions** compares the image with other variants of the same release line in its registry (for example `node:26` as slim, alpine and full Debian). It reads the line from the tag, the image's `*_VERSION` variables, or its OS release. Each variant is scanned with Trivy straight from the registry, so nothing is pulled until you choose. Results show vulnerabilities, change, size and whether each meets your publishing rules. **Switch** pulls the chosen tag, rescans it, and runs the same image check; if the check fails, the current version stays. A switch is a new version, so it can be rolled back. It stays on the same major version.
+
+**Details** on each image holds every finding, the other versions found by Find safer versions, all versions (roll back with **Use this**), operation history with full logs, custom Dockerfile builds (`FROM cif-current` is the selected version), and the test command.
+
+### Google Gemini (optional)
+
+In **Integrations → Google**, paste a Google AI Studio API key, click **Test connection**, then **Save**. Or set `GEMINI_API_KEY` for Compose. The integration is on whenever a key is present, and uses `gemini-3.1-flash-lite` (override with `CIF_GEMINI_MODEL=models/<id>`). After patching, Gemini receives the image name, OS, entrypoint and the remaining vulnerable packages and CVE IDs. It may suggest:
+- another tag, which CIF pulls, scans and checks;
+- packages to remove, which CIF builds, scans and checks;
+
+CIF only runs allow-listed actions with validated package and tag names. Gemini never supplies commands. The key is stored in the local database and never returned to the browser.
+
+Operations stream their output and can be cancelled. Different images run in parallel (`CIF_WORKERS`, default 3). Removing an image deletes its records and local `dracarys-cif-local` tags.
+
+## Development
+
+```sh
+cd backend && uv run --python 3.12 --with-editable '.[test]' pytest   # backend tests
+cd frontend && npm ci && npm run dev                                  # UI on :5173, proxied to the API on :8000
+```
+
+Records from the first CIF release are migrated on startup.
+
+CIF follows CAASM's React, TypeScript, Vite and FastAPI stack, and uses its own container mark, Geist typography, Lucide icons and sidebar layout. Its local data store uses SQLite.

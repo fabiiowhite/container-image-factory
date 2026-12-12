@@ -3,6 +3,8 @@ services:
   cif:
     build: .
     init: true
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     ports:
       - "127.0.0.1:${CIF_PORT:-8000}:8000"
     volumes:
@@ -14,7 +16,7 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/settings', timeout=3).close()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/images', timeout=3).close()"]
       interval: 10s
       timeout: 5s
       retries: 5

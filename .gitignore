@@ -4,3 +4,7 @@ __pycache__/
 data/
 node_modules/
 dist/
+backups/
+*.egg-info/
+.env
+.DS_Store
