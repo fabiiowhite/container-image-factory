@@ -61,14 +61,14 @@ export function formData(event: FormEvent<HTMLFormElement>) {
 }
 
 export const actionLabels: Record<string, string> = {
-  import: "Import", fix: "Fix", suggest: "Find safer versions", switch: "Switch version", scan: "Scan", patch: "Patch", build: "Build", validate: "Test", publish: "Publish",
+  import: "Import", fix: "Fix", rebuild: "Rebuild with Gemini", suggest: "Find safer versions", switch: "Switch version", scan: "Scan", patch: "Patch", build: "Build", validate: "Test", publish: "Publish",
 };
 
 export function status(image: Pick<ImageSummary, "job" | "current_id" | "published" | "blockers"> & { blocking?: string[]; scanned: boolean; step?: string | null }): [string, string] {
   const job = image.job;
   const action = actionLabels[job?.action ?? ""] ?? job?.action;
   if (job?.state === "queued") return ["Waiting to start", "running"];
-  if (job?.state === "running") return [job.action === "fix" || job.action === "suggest" ? (image.step ? `${image.step}…` : job.action === "fix" ? "Fixing…" : "Looking for safer versions…") : job.action === "import" ? "Importing…" : `${action}…`, "running"];
+  if (job?.state === "running") return [job.action === "fix" || job.action === "rebuild" || job.action === "suggest" ? (image.step ? `${image.step}…` : job.action === "suggest" ? "Looking for safer versions…" : job.action === "fix" ? "Fixing…" : "Rebuilding…") : job.action === "import" ? "Importing…" : `${action}…`, "running"];
   if (!image.current_id) return [job?.state === "cancelled" ? "Import cancelled" : "Import failed", "failed"];
   if (job?.state === "failed") return [`${action} failed`, "failed"];
   if (image.published) return ["Published", "success"];

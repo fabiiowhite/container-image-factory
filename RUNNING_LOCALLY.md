@@ -32,8 +32,8 @@ docker compose logs -f cif # follow the server log (Ctrl+C to stop following)
 ## 3. Use it
 
 1. **Images → Import.** Pick a registry (Docker Hub, GitHub Container Registry, Quay or an IBM Cloud region), then the image and tag, for example `nginx` / `latest`.
-2. Open the image and click **Fix**. CIF scans it, moves to a newer patch tag if one exists, patches OS packages, updates or removes unused tooling (npm, yarn, corepack), and checks the image still starts. Every change is kept as a version you can roll back to.
-3. If vulnerabilities remain because no fix exists yet, open **Safer versions** to compare slim, alpine and other variants of the same release, then **Switch**.
+2. Open the image and click **Fix**. CIF scans it, moves to a newer patch tag if one exists, switches to a cleaner variant of the same release (slim, alpine, distroless…) when that leaves less to fix, patches OS packages, updates or removes unused tooling (npm, yarn, corepack), and checks the image still starts. Every change is kept as a version you can roll back to.
+3. If vulnerabilities remain because no fix exists yet, open **Safer versions** to compare slim, alpine and other variants of the same release, then **Switch**. With Google connected under **Integrations**, Fix also has Gemini write a custom Dockerfile for what is left. CIF builds, rescans and checks each attempt, up to 5 times, until the image reaches zero.
 4. **Publish** pushes a clean image to a registry you add under **Integrations → Registries** (any OCI registry, Sonatype Nexus or IBM Cloud Container Registry).
 
 The rules are fixed: an image can be published only with zero critical and high vulnerabilities and a passing check. No risks can be accepted.

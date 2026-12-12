@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-ro
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, Check, ChevronRight, CircleCheck, CircleDot, CloudUpload, Compass, ExternalLink, FileCode,
-  History, Layers, LayoutGrid, Minus, OctagonX, RotateCcw, ScanLine, Search, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2, X,
+  History, Layers, LayoutGrid, Minus, OctagonX, RotateCcw, ScanLine, Search, ShieldAlert, ShieldCheck, Sparkles, Terminal, Trash2, Wand2, X, Copy, Download,
 } from "lucide-react";
 import {
   api, isActive, levels, useJobLog, useNow, useResource,
@@ -21,7 +21,7 @@ export function DetailRoute() {
 }
 
 const short = (id: string | null) => id ? id.replace("sha256:", "").slice(0, 12) : "";
-const kindLabel: Record<Version["kind"], string> = { import: "Imported", upgrade: "Newer base tag", switch: "Switched version", patch: "Patched", harden: "Hardened", build: "Custom build", ai: "Gemini change" };
+const kindLabel: Record<Version["kind"], string> = { import: "Imported", upgrade: "Newer base tag", switch: "Switched version", patch: "Patched", harden: "Hardened", build: "Custom build", ai: "Gemini rebuild" };
 const plainSource = (source?: string | null) => source ? source.split("/").slice(1).join("/").replace("library/", "") : "";
 
 function Detail({ id, section }: { id: string; section: Section }) {
@@ -42,7 +42,7 @@ function Detail({ id, section }: { id: string; section: Section }) {
   const live = useJobLog(latest, (state: JobState) => {
     reload();
     const label = actionLabels[latest?.action ?? ""] ?? "Operation";
-    if (state === "succeeded") toast(latest?.action === "fix" ? "Fix finished" : latest?.action === "suggest" ? "Safer versions checked" : latest?.action === "switch" ? "Switched version" : `${label} finished`);
+    if (state === "succeeded") toast(latest?.action === "fix" ? "Fix finished" : latest?.action === "rebuild" ? "Gemini rebuild finished" : latest?.action === "suggest" ? "Safer versions checked" : latest?.action === "switch" ? "Switched version" : `${label} finished`);
     else if (state === "failed") toast(`${label} failed`, "error");
     else if (state === "cancelled") toast(`${label} cancelled`, "error");
   });
@@ -115,7 +115,7 @@ function Detail({ id, section }: { id: string; section: Section }) {
         {imported && section === "vulnerabilities" && <section className="panel">
           <div className="panel-head split">{image.scan ? <SeverityChips counts={image.scan.counts} /> : <span />}
             <div className="inline">{image.scan && <small>Scanned <Ago date={image.scan.at} /></small>}<Button disabled={busy} icon={<ScanLine size={15} />} onClick={() => void act("scan")}>Rescan</Button></div></div>
-          <Findings scan={image.scan} />
+          <Findings scan={image.scan} name={`${image.name}-${image.tag}`} />
         </section>}
         {imported && section === "safer" && (image.alternatives ? <SaferVersions image={image} act={act} busy={busy} working={operation.working} />
           : <section className="panel"><Empty icon={<Compass size={24} />} title="Not checked yet" text="CIF scans the slim, alpine and full variants of this release in the registry and ranks them. Nothing changes until you switch."
@@ -194,9 +194,10 @@ function Hero({ image, running, busy, jobState, steps, published, act, working, 
   }
 
   if (running && job) {
-    const fixing = job.action === "fix", suggesting = job.action === "suggest";
-    const title = fixing ? "Fixing vulnerabilities" : suggesting ? "Looking for safer versions" : job.action === "switch" ? "Switching version…" : `${actionLabels[job.action] ?? job.action} in progress…`;
-    const note = fixing ? " · every change is rescanned and checked, and kept only if it helps"
+    const rebuilding = job.action === "rebuild", fixing = job.action === "fix" || rebuilding, suggesting = job.action === "suggest";
+    const title = rebuilding ? "Rebuilding with Gemini" : fixing ? "Fixing vulnerabilities" : suggesting ? "Looking for safer versions" : job.action === "switch" ? "Switching version…" : `${actionLabels[job.action] ?? job.action} in progress…`;
+    const note = rebuilding ? " · Gemini writes a Dockerfile for what is left; CIF builds, rescans and checks it, and keeps it only if it helps"
+      : fixing ? " · every change is rescanned and checked, and kept only if it helps"
       : suggesting ? " · other versions are scanned in the registry; nothing changes until you pick one"
       : job.action === "switch" ? " · pulling, scanning and checking the new version" : "";
     return <section className="hero live">
@@ -228,6 +229,8 @@ function Hero({ image, running, busy, jobState, steps, published, act, working, 
   const better = checked && alternatives?.recommended && alternatives.recommended !== image.base_tag ? alternatives.options.find(option => option.tag === alternatives.recommended) : undefined;
   const suggestButton = (big?: boolean) => <Button className={big ? "primary big" : "ghost"} busy={working} disabled={busy} icon={<Compass size={big ? 16 : 14} />} onClick={() => void act("suggest")}>Find safer versions</Button>;
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  const rebuildButton = (big?: boolean) => <Button className={big ? "primary big" : "ghost"} busy={working} disabled={busy}
+    icon={<Wand2 size={big ? 16 : 14} />} onClick={() => void act("rebuild")}>Rebuild with Gemini</Button>;
   if (failed) {
     headline = `${actionLabels[job!.action] ?? "Operation"} failed`;
     message = "See the log for what happened.";
@@ -245,6 +248,7 @@ function Hero({ image, running, busy, jobState, steps, published, act, working, 
     message = scan.total === 0 ? "No known vulnerabilities." : "No critical or high vulnerabilities.";
     primary = <button className="primary big" onClick={onPublish}><CloudUpload size={16} /> Publish</button>;
     if (fixableLeft) secondary = <FixButton act={act} working={working} disabled={busy} label="Fix again" quiet />;
+    else if (scan.total > 0 && image.ai) secondary = rebuildButton();
   } else if (kinds.includes("findings") && fixableLeft > 0) {
     headline = plural(scan.total, "vulnerability").replace("ys", "ies");
     message = `${fixableLeft} can be fixed.`;
@@ -255,12 +259,15 @@ function Hero({ image, running, busy, jobState, steps, published, act, working, 
     const appNote = appFixable ? ` ${appFixable} only in a newer app release.` : "";
     if (better) {
       message = `No fix exists for these.${appNote} A safer version is available.`;
+      if (image.ai) secondary = rebuildButton();
     } else if (checked) {
-      message = `No fix exists for these yet, and no other version is cleaner.${appNote} Check again after the next upstream release.`;
-      primary = suggestButton();
+      message = image.ai ? `No package fix exists for these, and no other version is cleaner.${appNote} Gemini can write a custom rebuild that removes or replaces what is vulnerable.`
+        : `No fix exists for these yet, and no other version is cleaner.${appNote} Connect Google in Integrations to let Gemini write a custom rebuild.`;
+      primary = image.ai ? rebuildButton(true) : suggestButton();
     } else {
-      message = `No fix exists for these.${appNote} Another variant may be cleaner.`;
+      message = `No fix exists for these.${appNote} Another variant may be cleaner${image.ai ? ", or Gemini can write a custom rebuild" : ""}.`;
       primary = suggestButton(true);
+      if (image.ai) secondary = rebuildButton();
     }
   } else if (kinds.includes("validation_failed")) {
     headline = "Check failed";
@@ -376,7 +383,25 @@ function InlineTest({ image, act, busy }: { image: Image; act: Act; busy: boolea
 
 const PAGE = 100;
 
-const Findings = memo(function Findings({ scan }: { scan: Scan | null }) {
+/** One CSV cell: quoted, and neutralised so spreadsheet apps never run it as a formula. */
+const csvCell = (value: string | null | undefined) => {
+  const text = (value ?? "").replace(/\r?\n/g, " ");
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replace(/"/g, '""')}"`;
+};
+const findingsCsv = (rows: Finding[]) => [
+  ["Vulnerability", "Severity", "Package", "Installed", "Fixed version", "Type", "Path", "Target", "Title"].map(csvCell).join(","),
+  ...rows.map(row => [row.cve, row.severity, row.package, row.installed, row.fixed, row.type, row.path, row.target, row.title].map(csvCell).join(",")),
+].join("\r\n") + "\r\n";
+
+function CopyButton({ text, label = "Copy", disabled }: { text: () => string; label?: string; disabled?: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => { if (state === "idle") return; const timer = setTimeout(() => setState("idle"), 1800); return () => clearTimeout(timer); }, [state]);
+  return <button type="button" className="ghost" disabled={disabled} aria-live="polite" onClick={() => navigator.clipboard.writeText(text()).then(() => setState("copied"), () => setState("failed"))}>
+    {state === "copied" ? <Check size={14} /> : <Copy size={14} />}{state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : label}
+  </button>;
+}
+
+const Findings = memo(function Findings({ scan, name }: { scan: Scan | null; name: string }) {
   const [fix, setFix] = useState("all");
   const [severity, setSeverity] = useState("all");
   const [query, setQuery] = useState("");
@@ -391,7 +416,16 @@ const Findings = memo(function Findings({ scan }: { scan: Scan | null }) {
   if (!scan) return <Empty icon={<ScanLine size={24} />} title="No scan results" text="Run Fix vulnerabilities or Rescan to see findings." />;
   return <>
     <div className="panel-head split filters">
-      <span className="count">{rows.length} shown</span>
+      <div className="inline"><span className="count">{rows.length} shown</span>
+        <CopyButton disabled={!rows.length} label="Copy to clipboard" text={() => findingsCsv(rows)} />
+        <button type="button" className="ghost" disabled={!rows.length} onClick={() => {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(new Blob([findingsCsv(rows)], { type: "text/csv;charset=utf-8" }));
+          link.download = `${name.replace(/[^a-zA-Z0-9._-]+/g, "_")}-vulnerabilities.csv`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }}><Download size={14} /> Download CSV</button>
+      </div>
       <div className="inline wrap">
         <label className="search"><Search size={15} /><input value={query} onChange={event => setQuery(event.target.value)} aria-label="Search findings" placeholder="CVE or package…" /></label>
         <select aria-label="Filter by severity" value={severity} onChange={event => setSeverity(event.target.value)}><option value="all">All severities</option>{levels.map(level => <option key={level}>{level}</option>)}</select>
@@ -426,7 +460,12 @@ function CustomBuild({ image, busy, act }: { image: Image; busy: boolean; act: A
   const baseVersion = image.versions.find(item => item.id === base) ?? image.versions.find(item => item.id === image.current_version);
   return <section className="panel">
     <div className="panel-head split"><div><small>For changes the automatic fix can't make. The result is scanned and kept as a new version.</small></div>
-      <Button disabled={busy || !image.scan} icon={<ShieldCheck size={15} />} onClick={() => void act("patch")}>Patch OS packages only</Button></div>
+      <div className="row-actions">
+        <Button disabled={busy || !image.scan} icon={<ShieldCheck size={15} />} onClick={() => void act("patch")}>Patch OS packages only</Button>
+        {image.ai ? <Button className="primary" disabled={busy || !image.scan} icon={<Wand2 size={15} />} onClick={() => void act("rebuild")}>Generate with Gemini</Button>
+          : <Link className="button" to="/integrations"><Wand2 size={15} /> Connect Gemini</Link>}
+      </div></div>
+    {image.ai && <p className="panel-note">Gemini reads the vulnerabilities still in the current version and writes this Dockerfile to remove them: upgrading libraries in place, removing what the app doesn't need, or moving it to a cleaner base. CIF builds, rescans and checks each attempt, shows Gemini the result, and tries up to 5 times. Only an improvement that still works is kept.</p>}
     <form className="panel-body" onSubmit={event => { event.preventDefault(); void act("build", { dockerfile: dockerfile ?? image.dockerfile, base: baseVersion?.id }); }}>
       <label className="inline-label">Build on<select value={baseVersion?.id ?? ""} onChange={event => setBase(event.target.value)}>
         {[...image.versions].reverse().map(item => <option key={item.id} value={item.id}>v{item.number} · {kindLabel[item.kind]}{item.id === image.current_version ? " (current)" : ""}</option>)}
@@ -560,7 +599,8 @@ function LogPanel({ job, lines, skipped, isHistory }: { job: Job; lines?: string
   useEffect(() => { stick.current = true; }, [job.id]);
   const rendered = useMemo(() => (lines ?? []).map((line, index) => <div key={index} className={line.startsWith("$ ") ? "cmd" : line.startsWith("› ") ? "note" : /error|failed|fatal|denied|exited with code/i.test(line) ? "err" : undefined}>{line || " "}</div>), [lines]);
   return <section className="panel terminal">
-    <div className="panel-head inline"><StateIcon state={job.state} /><strong>{actionLabels[job.action] ?? job.action}</strong><code>{job.state} · {duration(job, now)}{isHistory ? " · earlier run" : ""}</code></div>
+    <div className="panel-head inline"><StateIcon state={job.state} /><strong>{actionLabels[job.action] ?? job.action}</strong><code>{job.state} · {duration(job, now)}{isHistory ? " · earlier run" : ""}</code>
+      <span className="spacer" /><CopyButton disabled={!lines?.length} label="Copy log" text={() => (lines ?? []).join("\n") + "\n"} /></div>
     <pre ref={box} aria-label="Execution log" onScroll={event => { const element = event.currentTarget; stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40; }}>
       {skipped > 0 && <div className="muted">… {skipped} earlier lines not shown</div>}
       {lines === undefined ? <div className="muted">Loading…</div> : rendered.length ? rendered : <div className="muted">{running ? "Waiting for output…" : "No output."}</div>}

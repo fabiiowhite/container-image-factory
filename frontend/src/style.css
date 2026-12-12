@@ -438,3 +438,6 @@ button.glance-value.link svg { color: var(--subtle); }
 .activity-layout .terminal { margin-top: 0; }
 .activity-layout .activity button { grid-template-columns: 18px minmax(0, 1fr) auto; }
 .activity-layout .activity .state, .activity-layout .activity .muted { display: none; }
+.panel-note { margin: 0; padding: 0 18px 12px; color: var(--muted); font-size: 12.5px; line-height: 1.5; max-width: 760px; }
+.panel-head .row-actions { display: flex; gap: 8px; width: auto; }
+.spacer { flex: 1; }

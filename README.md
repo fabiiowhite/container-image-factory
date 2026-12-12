@@ -34,15 +34,22 @@ Findings with no released fix can't be patched away; **Find safer versions** is 
 
 **Find safer versions** compares the image with other variants of the same release line in its registry (for example `node:26` as slim, alpine and full Debian). It reads the line from the tag, the image's `*_VERSION` variables, or its OS release. Each variant is scanned with Trivy straight from the registry, so nothing is pulled until you choose. Results show vulnerabilities, change, size and whether each meets your publishing rules. **Switch** pulls the chosen tag, rescans it, and runs the same image check; if the check fails, the current version stays. A switch is a new version, so it can be rolled back. It stays on the same major version.
 
-**Details** on each image holds every finding, the other versions found by Find safer versions, all versions (roll back with **Use this**), operation history with full logs, custom Dockerfile builds (`FROM cif-current` is the selected version), and the test command.
+**Fix** runs the same search on its own whenever vulnerabilities would remain after patching. It ranks the variants by what patching and tooling cleanup cannot remove, and switches to the best one if it passes the image check. The rest of Fix then runs on that variant. The search is reused for 6 hours and is shown under **Safer versions**. For example, `node:26-bookworm` goes from 5,224 vulnerabilities to 0 in one Fix: it switches to `26.x-alpine` and npm is removed.
+
+Each image's sidebar holds every finding, the other versions found by Find safer versions, all versions (roll back with **Use this**), operation history with full logs, custom Dockerfile builds (`FROM cif-current` is the selected version), and the test command.
 
 ### Google Gemini (optional)
 
-In **Integrations → Google**, paste a Google AI Studio API key, click **Test connection**, then **Save**. Or set `GEMINI_API_KEY` for Compose. The integration is on whenever a key is present, and uses `gemini-3.1-flash-lite` (override with `CIF_GEMINI_MODEL=models/<id>`). After patching, Gemini receives the image name, OS, entrypoint and the remaining vulnerable packages and CVE IDs. It may suggest:
-- another tag, which CIF pulls, scans and checks;
-- packages to remove, which CIF builds, scans and checks;
+In **Integrations → Google**, paste a Google AI Studio API key, click **Test connection**, then **Save**. Or set `GEMINI_API_KEY` for Compose. The integration is on whenever a key is present, and uses `gemini-3.1-flash-lite` (override with `CIF_GEMINI_MODEL=models/<id>`).
 
-CIF only runs allow-listed actions with validated package and tag names. Gemini never supplies commands. The key is stored in the local database and never returned to the browser.
+With Gemini connected, the **Rebuild with Gemini** step of Fix (also **Custom build → Generate with Gemini**, or the button on the overview when no package fix exists) aims for zero vulnerabilities. Gemini receives the image's OS, entrypoint, user, environment, the run check, the scanned variants of the same release, and every remaining finding with its package, installed and fixed versions, file path and CVE titles. It writes a complete Dockerfile on top of the current version to remove them: upgrading libraries in place, removing packages and tools the app does not need at runtime (such as pip or npm), or moving the app onto a cleaner base of the same OS family. CIF then builds it, rescans it with Trivy, and runs the check. The result goes back to Gemini for up to 5 attempts: build errors, the vulnerabilities still present, a failed check, or a rejection. If two attempts in a row don't help, Gemini is told to remove components instead of upgrading them. Only a version that lowers the vulnerabilities and still works is kept, and its Dockerfile appears in **Custom build**.
+
+Gemini's Dockerfiles are restricted:
+- Allowed instructions: `FROM`, `RUN`, `COPY --from`, `ENV`, `ARG`, `USER`, `WORKDIR`, `LABEL`, `ENTRYPOINT`, `CMD`, `EXPOSE` and `STOPSIGNAL`.
+- Not allowed: `ADD`, parser directives, `RUN --mount/--network/--security`, and copying from the build context.
+- Base images come only from `cif-current` or public Docker Hub, GHCR, Quay or IBM Cloud images with a tag.
+
+`RUN` steps still execute with network access inside the Docker build. Review the Dockerfile shown in the log or under **Custom build** before publishing. The key is stored in the local database and never returned to the browser.
 
 Operations stream their output and can be cancelled. Different images run in parallel (`CIF_WORKERS`, default 3). Removing an image deletes its records and local `dracarys-cif-local` tags.
 
