@@ -1,0 +1,23 @@
+name: dracarys-cif
+services:
+  cif:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${CIF_PORT:-8000}:8000"
+    volumes:
+      - cif_data:/var/lib/cif
+      - trivy_cache:/var/cache/trivy
+      - type: bind
+        source: ${CIF_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/settings', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+volumes:
+  cif_data:
+  trivy_cache:
